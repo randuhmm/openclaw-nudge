@@ -1,10 +1,9 @@
 name: Publish
 
+# Manual only: tags pin git installs and don't publish. Run it on a tag (Actions → Publish → the tag) once npm
+# and ClawHub publishing is decided and the NPM_TOKEN secret / ClawHub trusted publisher are set up.
 on:
   workflow_dispatch:
-  push:
-    tags:
-      - 'v*'
 
 permissions:
   id-token: write  # required for ClawHub OIDC trusted publishing
