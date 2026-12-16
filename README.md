@@ -42,7 +42,7 @@ activity for the quiet rule, and marks the last nudge in that session as answere
 ## Install
 
 ```bash
-openclaw plugins install --force --accept-capabilities git:github.com/randuhmm/openclaw-nudge@v0.1.0
+openclaw plugins install --force --accept-capabilities git:github.com/randuhmm/openclaw-nudge@v0.1.1
 ```
 
 Then point the plugin at a rules file in `openclaw.json`:
@@ -69,6 +69,9 @@ in force. See [`nudge-rules.example.json`](nudge-rules.example.json).
 | `rules[].recipients[]` | `{name, sessionKey, delivery, address?}`; `address` is what the webhook gets as `recipient` (default `name`) |
 | `rules[].limits` | `{maxPerDay: 1, quietAfterActivityHours: 24, maxFailuresPerDay: 3}` |
 | `rules[].turnTimeoutMs` | how long to wait for the agent (default 300000) |
+
+Any string may contain `${NAME}`, replaced with the gateway's environment variable `NAME` when the file loads (an
+unset one is an error), so a tracked rules file can keep chat ids and URLs with secrets out of git.
 
 **Session keys.**
 - A person's conversation is the session their messages already use. Name it exactly:

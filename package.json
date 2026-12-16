@@ -1,6 +1,6 @@
 {
   "name": "@randuhmm/openclaw-nudge",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Scheduled, rate-limited agent check-ins for OpenClaw: run a turn in a person's own session and deliver the reply (text or voice)",
   "type": "module",
   "files": [

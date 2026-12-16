@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { isDecline, parseEvery, renderPrompt, validateRules } from '../src/rules.js';
+import { expandEnv, isDecline, parseEvery, renderPrompt, validateRules } from '../src/rules.js';
 import { RAW, rules } from './helpers.js';
+
+describe('expandEnv', () => {
+  it('replaces ${NAME} in nested strings', () => {
+    const raw = { rules: [{ recipients: [{ sessionKey: 'agent:a:tg-dm-${TG_JONNY}', n: 3 }] }], x: '$5 {y} ${lower}' };
+    expect(expandEnv(raw, { TG_JONNY: '42' })).toEqual({
+      rules: [{ recipients: [{ sessionKey: 'agent:a:tg-dm-42', n: 3 }] }], x: '$5 {y} ${lower}',
+    });
+  });
+
+  it('names every unset variable', () => {
+    expect(() => expandEnv({ a: '${A}', b: ['${B}', '${A}'] }, { B: '' })).toThrow(/unset environment variables: A, B/);
+  });
+});
 
 describe('validateRules', () => {
   it('accepts the example and fills defaults', () => {

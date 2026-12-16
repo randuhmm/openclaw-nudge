@@ -318,14 +318,32 @@ function validateRules(raw) {
   }
   return { deliveries, rules };
 }
-function loadRules(path) {
+function expandEnv(raw, env = process.env) {
+  const missing = /* @__PURE__ */ new Set();
+  const walk = (v) => {
+    if (typeof v === "string") {
+      return v.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_m, name) => {
+        const val = env[name];
+        if (val === void 0 || val === "") missing.add(name);
+        return val ?? "";
+      });
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  const out = walk(raw);
+  if (missing.size) throw new Error(`nudge: rules use unset environment variables: ${[...missing].join(", ")}`);
+  return out;
+}
+function loadRules(path, env = process.env) {
   let raw;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
     throw new Error(`nudge: cannot read rules from ${path}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return validateRules(raw);
+  return validateRules(expandEnv(raw, env));
 }
 function renderPrompt(rule2, recipient, reason) {
   return rule2.prompt.replaceAll("{recipient}", recipient.name).replaceAll("{reason}", reason).replaceAll("{rule}", rule2.id);

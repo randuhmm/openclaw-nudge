@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+- `${NAME}` in any string of the rules file is replaced with that environment variable when the file loads; an
+  unset one fails the load (the previous rules stay). Keeps chat ids out of a tracked rules file.
+- The Publish workflow runs by hand only: tags pin git installs and publish nothing.
+
 ## [0.1.0] - 2026-12-16
 
 First version.

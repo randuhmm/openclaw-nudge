@@ -189,14 +189,37 @@ export function validateRules(raw: unknown): RulesFile {
   return { deliveries, rules };
 }
 
-export function loadRules(path: string): RulesFile {
+/**
+ * Replace `${NAME}` in every string of the rules file with that environment variable, so a tracked rules file can
+ * name values that stay out of git (a chat id inside a session key, say). An unset variable is an error.
+ */
+export function expandEnv(raw: unknown, env: Record<string, string | undefined> = process.env): unknown {
+  const missing = new Set<string>();
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      return v.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_m, name: string) => {
+        const val = env[name];
+        if (val === undefined || val === '') missing.add(name);
+        return val ?? '';
+      });
+    }
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    return v;
+  };
+  const out = walk(raw);
+  if (missing.size) throw new Error(`nudge: rules use unset environment variables: ${[...missing].join(', ')}`);
+  return out;
+}
+
+export function loadRules(path: string, env: Record<string, string | undefined> = process.env): RulesFile {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
     throw new Error(`nudge: cannot read rules from ${path}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return validateRules(raw);
+  return validateRules(expandEnv(raw, env));
 }
 
 export function renderPrompt(rule: Rule, recipient: Recipient, reason: string): string {
