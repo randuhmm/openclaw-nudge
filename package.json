@@ -1,0 +1,62 @@
+{
+  "name": "@randuhmm/openclaw-nudge",
+  "version": "0.1.0",
+  "description": "Scheduled, rate-limited agent check-ins for OpenClaw: run a turn in a person's own session and deliver the reply (text or voice)",
+  "type": "module",
+  "files": [
+    "dist",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE",
+    "nudge-rules.example.json"
+  ],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --outDir dist --external openclaw --external 'node:*'",
+    "plugin:build": "npm run build",
+    "plugin:validate": "clawhub package validate .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.1",
+      "minGatewayVersion": "2026.11.1"
+    },
+    "build": {
+      "openclawVersion": "2026.11.1"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^25.9.3",
+    "@vitest/coverage-v8": "^2.0.0",
+    "openclaw": "2026.11.1",
+    "tsup": "^8.5.1",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.0"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.11.1"
+  },
+  "engines": {
+    "node": ">=24.16"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/randuhmm/openclaw-nudge"
+  },
+  "license": "MIT",
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "proactive",
+    "nudge",
+    "reminder",
+    "scheduler",
+    "voicemail"
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "deliveries": {
+    "relay-chef": {
+      "type": "webhook",
+      "url": "http://telegram-relay:8080/send",
+      "tokenEnv": "NUDGE_RELAY_TOKEN",
+      "voice": true,
+      "extra": { "role": "chef" }
+    },
+    "log": { "type": "log" }
+  },
+  "rules": [
+    {
+      "id": "kitchen",
+      "agentId": "family-chef",
+      "mode": "dry_run",
+      "every": "15m",
+      "window": { "start": "10:00", "end": "20:00", "tz": "America/Los_Angeles" },
+      "check": { "url": "http://kitchen:8771/nudge-check", "timeoutMs": 10000 },
+      "prompt": "[Nudge, not from a person] Start a conversation with {recipient}: {reason}. Check the current state with your tools first. Then write one short, friendly opener (it is read aloud as a voice note) with one easy question, and change nothing until they answer. If nothing needs doing after all, reply with exactly NO_REPLY.",
+      "recipients": [
+        { "name": "Jonny", "sessionKey": "agent:family-chef:openai-user:tg-dm-123456789", "delivery": "relay-chef", "address": "jonny" }
+      ],
+      "limits": { "maxPerDay": 1, "quietAfterActivityHours": 24, "maxFailuresPerDay": 3 }
+    }
+  ]
+}

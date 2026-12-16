@@ -1,0 +1,23 @@
+{
+  "id": "nudge",
+  "name": "Nudge",
+  "description": "Scheduled, rate-limited agent check-ins: runs a turn in a person's own session and delivers the reply (text or voice) through a webhook.",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "rulesPath": {
+        "type": "string",
+        "description": "Absolute path to the rules JSON. Defaults to nudge-rules.json in the plugin root."
+      },
+      "httpPath": {
+        "type": "string",
+        "default": "/nudge/",
+        "description": "Prefix of the operator HTTP API (gateway auth): status, log, run."
+      }
+    },
+    "additionalProperties": false
+  }
+}
