@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Supply chain
+- Releases are built once from the tag, attested (`gh attestation verify`), published to npm with provenance via
+  trusted publishing (the `NPM_TOKEN` secret is no longer used) and attached to a GitHub release whose notes give
+  the sha256 of `dist/index.js` for git installs. Publishing waits for approval in the `release` environment.
+- CI fails if the committed `dist/` differs from a fresh build; runs `npm audit signatures`; CodeQL
+  (security-extended) and OpenSSF Scorecard workflows; Dependabot for actions and npm.
+- Every action is pinned by commit SHA, every workflow starts with least-privilege permissions, and the `clawhub`
+  CLI is pinned (0.28.0). `repository.url` normalised (npm provenance checks it against the building repo).
+
 ## [0.2.0] - 2026-12-16
 
 Security release. **Breaking:** see "Upgrading".
