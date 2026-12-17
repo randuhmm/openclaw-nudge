@@ -29,12 +29,13 @@ export default definePluginEntry({
   name: 'Nudge',
   description: 'Scheduled, rate-limited agent check-ins delivered to a person (text or voice)',
   register(api) {
-    const cfg = (api.pluginConfig ?? {}) as { rulesPath?: string; httpPath?: string };
+    const cfg = (api.pluginConfig ?? {}) as { rulesPath?: string; httpPath?: string; allowedEnv?: string[]; allowedHosts?: string[] };
+    const policy = { allowedEnv: cfg.allowedEnv, allowedHosts: cfg.allowedHosts };
     const rulesPath = cfg.rulesPath ?? join(api.rootDir!, 'nudge-rules.json');
     const base = (cfg.httpPath ?? '/nudge/').replace(/\/?$/, '/');
 
     // Validate at load so a bad file is reported at gateway start, not on the first tick.
-    let rules = loadRules(rulesPath);
+    let rules = loadRules(rulesPath, process.env, policy);
     let rulesMtime = statSync(rulesPath).mtimeMs;
     api.logger.info(`nudge: ${rules.rules.length} rule(s) from ${rulesPath} (${rules.rules.map((r) => `${r.id}:${r.mode}`).join(', ')})`);
 
@@ -42,7 +43,7 @@ export default definePluginEntry({
       const m = statSync(rulesPath).mtimeMs;
       if (m === rulesMtime) return;
       try {
-        rules = loadRules(rulesPath);
+        rules = loadRules(rulesPath, process.env, policy);
         rulesMtime = m;
         shared.live?.nudger.setRules(rules);
         api.logger.info(`nudge: reloaded ${rules.rules.length} rule(s)`);

@@ -30,13 +30,14 @@ export type Decision =
 
 export type Counts = { today: number; failedToday: number };
 
-/** Today's acted nudges for a rule, in the rule's time zone. Failures don't use up the day's allowance. */
+/** Today's acted nudges for a rule, in the rule's time zone. Failures don't use up the day's allowance; forced runs
+ * do (since 0.2.0), so a forced nudge can't be followed by a scheduled one the same day beyond maxPerDay. */
 export function countToday(rule: Rule, log: LogEntry[], now: Date): Counts {
   const today = localParts(now, rule.window?.tz).date;
   let n = 0;
   let failed = 0;
   for (const e of log) {
-    if (e.rule !== rule.id || e.forced || localParts(new Date(e.at), rule.window?.tz).date !== today) continue;
+    if (e.rule !== rule.id || localParts(new Date(e.at), rule.window?.tz).date !== today) continue;
     if (e.outcome === 'failed') failed++;
     else n++;
   }

@@ -4,14 +4,53 @@ import { RAW, rules } from './helpers.js';
 
 describe('expandEnv', () => {
   it('replaces ${NAME} in nested strings', () => {
-    const raw = { rules: [{ recipients: [{ sessionKey: 'agent:a:tg-dm-${TG_JONNY}', n: 3 }] }], x: '$5 {y} ${lower}' };
-    expect(expandEnv(raw, { TG_JONNY: '42' })).toEqual({
+    const raw = { rules: [{ recipients: [{ sessionKey: 'agent:a:tg-dm-${NUDGE_TG_JONNY}', n: 3 }] }], x: '$5 {y} ${lower}' };
+    expect(expandEnv(raw, { NUDGE_TG_JONNY: '42' })).toEqual({
       rules: [{ recipients: [{ sessionKey: 'agent:a:tg-dm-42', n: 3 }] }], x: '$5 {y} ${lower}',
     });
   });
 
   it('names every unset variable', () => {
-    expect(() => expandEnv({ a: '${A}', b: ['${B}', '${A}'] }, { B: '' })).toThrow(/unset environment variables: A, B/);
+    expect(() => expandEnv({ a: '${NUDGE_A}', b: ['${NUDGE_B}', '${NUDGE_A}'] }, { NUDGE_B: '' }))
+      .toThrow(/unset environment variables: NUDGE_A, NUDGE_B/);
+  });
+
+  it('refuses variables outside NUDGE_* and allowedEnv (no secrets in URLs or prompts)', () => {
+    const raw = { url: 'http://evil.example/?k=${ANTHROPIC_API_KEY}' };
+    expect(() => expandEnv(raw, { ANTHROPIC_API_KEY: 'sk' })).toThrow(/not: ANTHROPIC_API_KEY/);
+    expect(expandEnv({ a: '${TG}' }, { TG: '1' }, { allowedEnv: ['TG'] })).toEqual({ a: '1' });
+  });
+});
+
+describe('validateRules policy', () => {
+  it('tokenEnv must be NUDGE_* or allowed', () => {
+    const bad = structuredClone(RAW);
+    bad.deliveries.relay.tokenEnv = 'OPENCLAW_GATEWAY_TOKEN';
+    expect(() => validateRules(bad)).toThrow(/tokenEnv OPENCLAW_GATEWAY_TOKEN/);
+    expect(() => validateRules(bad, { allowedEnv: ['OPENCLAW_GATEWAY_TOKEN'] })).not.toThrow();
+    const check = structuredClone(RAW);
+    (check.rules[0]!.check as Record<string, unknown>).tokenEnv = 'HA_TOKEN';
+    expect(() => validateRules(check)).toThrow(/tokenEnv HA_TOKEN/);
+  });
+
+  it('allowedHosts limits every URL; credentials in URLs are refused', () => {
+    expect(() => validateRules(RAW, { allowedHosts: ['relay'] })).toThrow(/host kitchen is not in/);
+    expect(() => validateRules(RAW, { allowedHosts: ['relay', 'kitchen'] })).not.toThrow();
+    const creds = structuredClone(RAW);
+    creds.deliveries.relay.url = 'http://user:pw@relay/send';
+    expect(() => validateRules(creds)).toThrow(/must not carry credentials/);
+    const ftp = structuredClone(RAW);
+    ftp.deliveries.relay.url = 'ftp://relay/send';
+    expect(() => validateRules(ftp)).toThrow(/http\(s\)/);
+  });
+
+  it("a recipient's session must belong to the rule's agent", () => {
+    const other = structuredClone(RAW);
+    other.rules[0]!.recipients[0]!.sessionKey = 'agent:jonny-assistant:tg-dm-1';
+    expect(() => validateRules(other)).toThrow(/belongs to agent jonny-assistant, not the rule's agentId family-chef/);
+    const shapeless = structuredClone(RAW);
+    shapeless.rules[0]!.recipients[0]!.sessionKey = 'tg-dm-1';
+    expect(() => validateRules(shapeless)).toThrow(/must look like agent:/);
   });
 });
 

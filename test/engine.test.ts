@@ -44,11 +44,11 @@ describe('decide', () => {
     expect(decide(rule(), new Date('2026-12-16T16:00:00Z'), [], noActivity)).toMatchObject({ act: false, why: 'outside 10:00-20:00' });
   });
 
-  it('counts today in the rule zone; failures and forced runs do not use the allowance', () => {
+  it('counts today in the rule zone; failures do not use the allowance, forced runs do', () => {
     const yesterdayLate = entry({ at: '2026-12-16T07:30:00Z' }); // 23:30 on the 15th in LA
     expect(countToday(rule(), [yesterdayLate], LA_11AM)).toEqual({ today: 0, failedToday: 0 });
     const log = [entry({ outcome: 'failed' }), entry({ forced: true }), entry({ rule: 'other' })];
-    expect(countToday(rule(), log, LA_11AM)).toEqual({ today: 0, failedToday: 1 });
+    expect(countToday(rule(), log, LA_11AM)).toEqual({ today: 1, failedToday: 1 });
     expect(decide(rule(), LA_11AM, [entry({ outcome: 'declined' })], noActivity)).toMatchObject({ act: false, why: /already 1 today/ });
     expect(decide(rule(), LA_11AM, [entry({ outcome: 'dry_run' })], noActivity)).toMatchObject({ act: false });
     const fails = [1, 2, 3].map(() => entry({ outcome: 'failed' }));

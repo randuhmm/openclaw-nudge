@@ -180,7 +180,7 @@ function countToday(rule2, log, now) {
   let n = 0;
   let failed = 0;
   for (const e of log) {
-    if (e.rule !== rule2.id || e.forced || localParts(new Date(e.at), rule2.window?.tz).date !== today) continue;
+    if (e.rule !== rule2.id || localParts(new Date(e.at), rule2.window?.tz).date !== today) continue;
     if (e.outcome === "failed") failed++;
     else n++;
   }
@@ -211,6 +211,32 @@ function isDueForEval(rule2, now, lastEval) {
 // src/rules.ts
 import { readFileSync } from "fs";
 var DECLINE_TOKENS = ["NO_REPLY", "SKIP", "HEARTBEAT_OK"];
+var ENV_PREFIX = "NUDGE_";
+function envAllowed(name, policy) {
+  return name.startsWith(ENV_PREFIX) || (policy.allowedEnv ?? []).includes(name);
+}
+function checkUrl(url, where, policy) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`${where} is not a URL`);
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`${where} must be http(s)`);
+  if (u.username || u.password) throw new Error(`${where} must not carry credentials (use tokenEnv)`);
+  const hosts = policy.allowedHosts ?? [];
+  if (hosts.length && !hosts.includes(u.hostname)) {
+    throw new Error(`${where} host ${u.hostname} is not in the plugin's allowedHosts`);
+  }
+  return url;
+}
+function tokenEnvOf(o, where, policy) {
+  const name = str(o, "tokenEnv", where, false);
+  if (name !== void 0 && !envAllowed(name, policy)) {
+    throw new Error(`${where}.tokenEnv ${name} must start with ${ENV_PREFIX} or be in the plugin's allowedEnv`);
+  }
+  return name;
+}
 var HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 var ID = /^[a-z0-9][a-z0-9_-]*$/;
 function parseEvery(s) {
@@ -236,22 +262,21 @@ function num(o, k, dflt, where, min = 0) {
   if (typeof v !== "number" || !Number.isFinite(v) || v < min) throw new Error(`${where}.${k} must be a number >= ${min}`);
   return v;
 }
-function delivery(v, where) {
+function delivery(v, where, policy) {
   const o = obj(v, where);
   if (o.type === "log") return { type: "log" };
   if (o.type !== "webhook") throw new Error(`${where}.type must be webhook or log`);
-  const url = str(o, "url", where);
-  if (!/^https?:\/\//.test(url)) throw new Error(`${where}.url must be http(s)`);
+  const url = checkUrl(str(o, "url", where), `${where}.url`, policy);
   return {
     type: "webhook",
     url,
-    tokenEnv: str(o, "tokenEnv", where, false),
+    tokenEnv: tokenEnvOf(o, where, policy),
     voice: o.voice === true,
     extra: o.extra === void 0 ? void 0 : obj(o.extra, `${where}.extra`),
     timeoutMs: num(o, "timeoutMs", 3e4, where, 1e3)
   };
 }
-function rule(v, i, deliveries) {
+function rule(v, i, deliveries, policy) {
   const where = `rules[${i}]`;
   const o = obj(v, where);
   const id = str(o, "id", where);
@@ -272,9 +297,8 @@ function rule(v, i, deliveries) {
   let check;
   if (o.check !== void 0) {
     const c = obj(o.check, `${where}.check`);
-    const url = str(c, "url", `${where}.check`);
-    if (!/^https?:\/\//.test(url)) throw new Error(`${where}.check.url must be http(s)`);
-    check = { url, timeoutMs: num(c, "timeoutMs", 1e4, `${where}.check`, 100), tokenEnv: str(c, "tokenEnv", `${where}.check`, false) };
+    const url = checkUrl(str(c, "url", `${where}.check`), `${where}.check.url`, policy);
+    check = { url, timeoutMs: num(c, "timeoutMs", 1e4, `${where}.check`, 100), tokenEnv: tokenEnvOf(c, `${where}.check`, policy) };
   }
   if (!Array.isArray(o.recipients) || o.recipients.length === 0) throw new Error(`${where}.recipients must be a non-empty array`);
   const recipients = o.recipients.map((r, j) => {
@@ -284,10 +308,18 @@ function rule(v, i, deliveries) {
     if (!deliveries[d]) throw new Error(`${rw}.delivery ${JSON.stringify(d)} is not in deliveries`);
     return { name: str(ro, "name", rw), sessionKey: str(ro, "sessionKey", rw), delivery: d, address: str(ro, "address", rw, false) };
   });
+  const agentId = str(o, "agentId", where);
+  for (const [j, r] of recipients.entries()) {
+    const m = /^agent:([^:]+):/.exec(r.sessionKey);
+    if (!m) throw new Error(`${where}.recipients[${j}].sessionKey must look like agent:<agentId>:...`);
+    if (m[1] !== agentId) {
+      throw new Error(`${where}.recipients[${j}].sessionKey belongs to agent ${m[1]}, not the rule's agentId ${agentId}`);
+    }
+  }
   const lim = o.limits === void 0 ? {} : obj(o.limits, `${where}.limits`);
   return {
     id,
-    agentId: str(o, "agentId", where),
+    agentId,
     mode,
     every,
     everyMs: parseEvery(every),
@@ -303,14 +335,14 @@ function rule(v, i, deliveries) {
     turnTimeoutMs: num(o, "turnTimeoutMs", 3e5, where, 1e3)
   };
 }
-function validateRules(raw) {
+function validateRules(raw, policy = {}) {
   const o = obj(raw, "rules file");
-  const deliveries = {};
+  const deliveries = /* @__PURE__ */ Object.create(null);
   for (const [k, v] of Object.entries(o.deliveries === void 0 ? {} : obj(o.deliveries, "deliveries"))) {
-    deliveries[k] = delivery(v, `deliveries.${k}`);
+    deliveries[k] = delivery(v, `deliveries.${k}`, policy);
   }
   if (!Array.isArray(o.rules)) throw new Error("rules must be an array");
-  const rules = o.rules.map((r, i) => rule(r, i, deliveries));
+  const rules = o.rules.map((r, i) => rule(r, i, deliveries, policy));
   const ids = /* @__PURE__ */ new Set();
   for (const r of rules) {
     if (ids.has(r.id)) throw new Error(`duplicate rule id ${r.id}`);
@@ -318,11 +350,16 @@ function validateRules(raw) {
   }
   return { deliveries, rules };
 }
-function expandEnv(raw, env = process.env) {
+function expandEnv(raw, env = process.env, policy = {}) {
   const missing = /* @__PURE__ */ new Set();
+  const forbidden = /* @__PURE__ */ new Set();
   const walk = (v) => {
     if (typeof v === "string") {
       return v.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_m, name) => {
+        if (!envAllowed(name, policy)) {
+          forbidden.add(name);
+          return "";
+        }
         const val = env[name];
         if (val === void 0 || val === "") missing.add(name);
         return val ?? "";
@@ -333,19 +370,27 @@ function expandEnv(raw, env = process.env) {
     return v;
   };
   const out = walk(raw);
+  if (forbidden.size) {
+    throw new Error(`nudge: rules may only use environment variables starting with ${ENV_PREFIX} or listed in allowedEnv, not: ${[...forbidden].join(", ")}`);
+  }
   if (missing.size) throw new Error(`nudge: rules use unset environment variables: ${[...missing].join(", ")}`);
   return out;
 }
-function loadRules(path, env = process.env) {
+function loadRules(path, env = process.env, policy = {}) {
   let raw;
   try {
     raw = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
     throw new Error(`nudge: cannot read rules from ${path}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return validateRules(expandEnv(raw, env));
+  return validateRules(expandEnv(raw, env, policy), policy);
+}
+function cleanReason(reason) {
+  const one = reason.replace(/\s+/g, " ").trim();
+  return [...one].filter((ch) => /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u.test(ch)).join("").slice(0, 300) || "no reason given";
 }
 function renderPrompt(rule2, recipient, reason) {
+  reason = cleanReason(reason);
   return rule2.prompt.replaceAll("{recipient}", recipient.name).replaceAll("{reason}", reason).replaceAll("{rule}", rule2.id);
 }
 function isDecline(text) {
@@ -368,6 +413,8 @@ var Nudger = class {
   /** Sessions with a nudge turn in flight: their turns are the plugin's own, not a person's. */
   inFlight = /* @__PURE__ */ new Set();
   lastDecision = /* @__PURE__ */ new Map();
+  /** Runs one at a time, scheduler and HTTP API alike, so two can't pick the same recipient and both send. */
+  queue = Promise.resolve();
   setRules(rules) {
     this.rules = rules;
   }
@@ -392,7 +439,12 @@ var Nudger = class {
     }
     return out;
   }
-  async run(ruleId, opts = {}) {
+  run(ruleId, opts = {}) {
+    const next = this.queue.then(() => this.runNow(ruleId, opts));
+    this.queue = next.catch(() => void 0);
+    return next;
+  }
+  async runNow(ruleId, opts = {}) {
     const rule2 = this.rules.rules.find((r) => r.id === ruleId);
     if (!rule2) throw new Error(`no rule ${ruleId}`);
     const now = this.now();
@@ -557,16 +609,17 @@ var index_default = definePluginEntry({
   description: "Scheduled, rate-limited agent check-ins delivered to a person (text or voice)",
   register(api) {
     const cfg = api.pluginConfig ?? {};
+    const policy = { allowedEnv: cfg.allowedEnv, allowedHosts: cfg.allowedHosts };
     const rulesPath = cfg.rulesPath ?? join2(api.rootDir, "nudge-rules.json");
     const base = (cfg.httpPath ?? "/nudge/").replace(/\/?$/, "/");
-    let rules = loadRules(rulesPath);
+    let rules = loadRules(rulesPath, process.env, policy);
     let rulesMtime = statSync(rulesPath).mtimeMs;
     api.logger.info(`nudge: ${rules.rules.length} rule(s) from ${rulesPath} (${rules.rules.map((r) => `${r.id}:${r.mode}`).join(", ")})`);
     const reloadIfChanged = () => {
       const m = statSync(rulesPath).mtimeMs;
       if (m === rulesMtime) return;
       try {
-        rules = loadRules(rulesPath);
+        rules = loadRules(rulesPath, process.env, policy);
         rulesMtime = m;
         shared.live?.nudger.setRules(rules);
         api.logger.info(`nudge: reloaded ${rules.rules.length} rule(s)`);

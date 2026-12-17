@@ -12,6 +12,16 @@
         "type": "string",
         "description": "Absolute path to the rules JSON. Defaults to nudge-rules.json in the plugin root."
       },
+      "allowedEnv": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Environment variables the rules file may use (in ${NAME} and tokenEnv) besides NUDGE_*. Keep the gateway's own secrets out of it."
+      },
+      "allowedHosts": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "If set, every check and webhook URL in the rules file must use one of these host names."
+      },
       "httpPath": {
         "type": "string",
         "default": "/nudge/",

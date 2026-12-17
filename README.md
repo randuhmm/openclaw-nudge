@@ -42,7 +42,7 @@ activity for the quiet rule, and marks the last nudge in that session as answere
 ## Install
 
 ```bash
-openclaw plugins install --force --accept-capabilities git:github.com/randuhmm/openclaw-nudge@v0.1.1
+openclaw plugins install --force --accept-capabilities git:github.com/randuhmm/openclaw-nudge@v0.2.0
 ```
 
 Then point the plugin at a rules file in `openclaw.json`:
@@ -60,7 +60,7 @@ in force. See [`nudge-rules.example.json`](nudge-rules.example.json).
 |---|---|
 | `deliveries.<name>` | `{type: "webhook", url, tokenEnv?, voice?, extra?, timeoutMs?}` or `{type: "log"}` |
 | `rules[].id` | lower-case id |
-| `rules[].agentId` | the agent that speaks |
+| `rules[].agentId` | the agent that speaks; every recipient's `sessionKey` must be one of its sessions (`agent:<agentId>:...`) |
 | `rules[].mode` | `off` (default), `dry_run` (decide and log only), `on` |
 | `rules[].every` | evaluation interval, `15m`, `1h`, `1d` (at least `1m`) |
 | `rules[].window` | `{start: "HH:MM", end: "HH:MM", tz?}`; may wrap midnight |
@@ -71,7 +71,24 @@ in force. See [`nudge-rules.example.json`](nudge-rules.example.json).
 | `rules[].turnTimeoutMs` | how long to wait for the agent (default 300000) |
 
 Any string may contain `${NAME}`, replaced with the gateway's environment variable `NAME` when the file loads (an
-unset one is an error), so a tracked rules file can keep chat ids and URLs with secrets out of git.
+unset one is an error), so a tracked rules file can keep chat ids out of git.
+
+**What a rules file may reach** (plugin config, so the rules file can't widen it):
+- `${NAME}` and `tokenEnv` may only name variables starting with `NUDGE_`, or listed in `allowedEnv`. The gateway's
+  own secrets (model API keys, the gateway token) are out of reach unless you list them, so give the nudge its own
+  variables (e.g. `NUDGE_RELAY_TOKEN`).
+- `allowedHosts`: when set, every check and webhook URL must use one of these host names.
+- URLs must be `http(s)` and carry no credentials.
+
+```json
+{ "plugins": { "entries": { "nudge": { "config": {
+  "allowedEnv": [], "allowedHosts": ["telegram-relay", "kitchen"]
+} } } } }
+```
+
+The check's `reason` and the operator API's `reason` are cleaned (one line, printable, at most 300 characters)
+before they go into the prompt. The agent's reply is delivered as written, and the turn runs with the agent's
+normal tools: write the prompt so it changes nothing without asking, and keep `mode: dry_run` until you trust it.
 
 **Session keys.**
 - A person's conversation is the session their messages already use. Name it exactly:
@@ -87,7 +104,7 @@ Under the gateway's auth (`Authorization: Bearer <gateway token>`):
 |---|---|
 | `GET /nudge/status` | rules, modes, each rule's last decision and why |
 | `GET /nudge/log?days=14` | the log, newest first |
-| `POST /nudge/run` | `{rule, recipient?, reason?, force?, dryRun?}`: run a rule now. `force` skips the window, limits and check, and isn't counted against the day. `reason` replaces the check, so an outside event can trigger a rule. |
+| `POST /nudge/run` | `{rule, recipient?, reason?, force?, dryRun?}`: run a rule now. `force` skips the window, limits and check; it counts toward `maxPerDay`, so the scheduler won't add more that day. Runs (scheduled or by hand) happen one at a time. `reason` replaces the check, so an outside event can trigger a rule. |
 
 State is kept in `<stateDir>/nudge/`: `nudges.jsonl` (the log, 60 days) and `state.json` (last activity per session,
 last evaluation per rule).

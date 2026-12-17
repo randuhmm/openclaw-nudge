@@ -46,6 +46,8 @@ export class Nudger {
   /** Sessions with a nudge turn in flight: their turns are the plugin's own, not a person's. */
   readonly inFlight = new Set<string>();
   readonly lastDecision = new Map<string, { at: string; why: string }>();
+  /** Runs one at a time, scheduler and HTTP API alike, so two can't pick the same recipient and both send. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     private rules: RulesFile,
@@ -82,7 +84,13 @@ export class Nudger {
     return out;
   }
 
-  async run(ruleId: string, opts: RunOptions = {}): Promise<Result> {
+  run(ruleId: string, opts: RunOptions = {}): Promise<Result> {
+    const next = this.queue.then(() => this.runNow(ruleId, opts));
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  private async runNow(ruleId: string, opts: RunOptions = {}): Promise<Result> {
     const rule = this.rules.rules.find((r) => r.id === ruleId);
     if (!rule) throw new Error(`no rule ${ruleId}`);
     const now = this.now();

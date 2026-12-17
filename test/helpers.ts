@@ -8,7 +8,7 @@ import { Store } from '../src/store.js';
 
 export const RAW = {
   deliveries: {
-    relay: { type: 'webhook', url: 'http://relay:8080/send', tokenEnv: 'RELAY_TOKEN', voice: true, extra: { role: 'chef' } },
+    relay: { type: 'webhook', url: 'http://relay:8080/send', tokenEnv: 'NUDGE_RELAY_TOKEN', voice: true, extra: { role: 'chef' } },
     quiet: { type: 'log' },
   },
   rules: [

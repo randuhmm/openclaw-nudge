@@ -41,7 +41,7 @@ jobs:
           CLAWHUB_TOKEN: ${{ secrets.CLAWHUB_TOKEN }}
 
       - name: Publish to ClawHub
-        run: clawhub package publish randuhmm/openclaw-agent-acl
+        run: clawhub package publish randuhmm/openclaw-nudge
 
       - name: Publish to npm
         run: npm publish --access public

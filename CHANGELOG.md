@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+Security release. **Breaking:** see "Upgrading".
+
+### Security
+- `${NAME}` and `tokenEnv` may only name environment variables starting with `NUDGE_` or listed in the new plugin
+  option `allowedEnv`. Before, a rules file could put any of the gateway's secrets (API keys, the gateway token)
+  into a URL, prompt or bearer header.
+- New plugin option `allowedHosts`: every check and webhook URL must use one of these hosts. URLs with credentials
+  and non-http(s) schemes are refused.
+- A recipient's `sessionKey` must belong to the rule's `agentId` (`agent:<agentId>:...`). The turn always ran as the
+  session's agent, so a mismatched rule ran as a different agent than it said.
+- Forced runs count toward `maxPerDay`, and runs are serialised, so the API and the scheduler can't both send.
+- Check and API reasons are cleaned (one line, printable, 300 characters) before they reach the prompt.
+
+### Fixed
+- The Publish workflow published to the agent-acl package on ClawHub; it now uses `randuhmm/openclaw-nudge`.
+- SECURITY.md described the agent-acl plugin.
+
+### Upgrading
+Rename the variables your rules file uses to `NUDGE_*` (e.g. `tokenEnv: "NUDGE_RELAY_TOKEN"`) or list them in
+`allowedEnv`; otherwise the rules file fails to load and no nudges run.
+
 ## [0.1.1] - 2026-12-16
 
 - `${NAME}` in any string of the rules file is replaced with that environment variable when the file loads; an

@@ -74,6 +74,42 @@ export type RulesFile = { deliveries: Record<string, Delivery>; rules: Rule[] };
 /** Replies meaning "nothing to say": nothing is delivered. */
 export const DECLINE_TOKENS = ['NO_REPLY', 'SKIP', 'HEARTBEAT_OK'];
 
+/**
+ * What the rules file may reach (plugin config, not the rules file). Environment variables, in `${NAME}` and in
+ * tokenEnv, must start with ENV_PREFIX or be listed in allowedEnv, so a rules file can't send the gateway's own
+ * secrets (API keys, the gateway token) anywhere. allowedHosts, when set, limits every check and webhook URL.
+ */
+export const ENV_PREFIX = 'NUDGE_';
+export type Policy = { allowedEnv?: string[]; allowedHosts?: string[] };
+
+function envAllowed(name: string, policy: Policy): boolean {
+  return name.startsWith(ENV_PREFIX) || (policy.allowedEnv ?? []).includes(name);
+}
+
+function checkUrl(url: string, where: string, policy: Policy): string {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`${where} is not a URL`);
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`${where} must be http(s)`);
+  if (u.username || u.password) throw new Error(`${where} must not carry credentials (use tokenEnv)`);
+  const hosts = policy.allowedHosts ?? [];
+  if (hosts.length && !hosts.includes(u.hostname)) {
+    throw new Error(`${where} host ${u.hostname} is not in the plugin's allowedHosts`);
+  }
+  return url;
+}
+
+function tokenEnvOf(o: Record<string, unknown>, where: string, policy: Policy): string | undefined {
+  const name = str(o, 'tokenEnv', where, false);
+  if (name !== undefined && !envAllowed(name, policy)) {
+    throw new Error(`${where}.tokenEnv ${name} must start with ${ENV_PREFIX} or be in the plugin's allowedEnv`);
+  }
+  return name;
+}
+
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ID = /^[a-z0-9][a-z0-9_-]*$/;
 
@@ -104,23 +140,22 @@ function num(o: Record<string, unknown>, k: string, dflt: number, where: string,
   return v;
 }
 
-function delivery(v: unknown, where: string): Delivery {
+function delivery(v: unknown, where: string, policy: Policy): Delivery {
   const o = obj(v, where);
   if (o.type === 'log') return { type: 'log' };
   if (o.type !== 'webhook') throw new Error(`${where}.type must be webhook or log`);
-  const url = str(o, 'url', where)!;
-  if (!/^https?:\/\//.test(url)) throw new Error(`${where}.url must be http(s)`);
+  const url = checkUrl(str(o, 'url', where)!, `${where}.url`, policy);
   return {
     type: 'webhook',
     url,
-    tokenEnv: str(o, 'tokenEnv', where, false),
+    tokenEnv: tokenEnvOf(o, where, policy),
     voice: o.voice === true,
     extra: o.extra === undefined ? undefined : obj(o.extra, `${where}.extra`),
     timeoutMs: num(o, 'timeoutMs', 30_000, where, 1000),
   };
 }
 
-function rule(v: unknown, i: number, deliveries: Record<string, Delivery>): Rule {
+function rule(v: unknown, i: number, deliveries: Record<string, Delivery>, policy: Policy): Rule {
   const where = `rules[${i}]`;
   const o = obj(v, where);
   const id = str(o, 'id', where)!;
@@ -141,9 +176,8 @@ function rule(v: unknown, i: number, deliveries: Record<string, Delivery>): Rule
   let check: Check | undefined;
   if (o.check !== undefined) {
     const c = obj(o.check, `${where}.check`);
-    const url = str(c, 'url', `${where}.check`)!;
-    if (!/^https?:\/\//.test(url)) throw new Error(`${where}.check.url must be http(s)`);
-    check = { url, timeoutMs: num(c, 'timeoutMs', 10_000, `${where}.check`, 100), tokenEnv: str(c, 'tokenEnv', `${where}.check`, false) };
+    const url = checkUrl(str(c, 'url', `${where}.check`)!, `${where}.check.url`, policy);
+    check = { url, timeoutMs: num(c, 'timeoutMs', 10_000, `${where}.check`, 100), tokenEnv: tokenEnvOf(c, `${where}.check`, policy) };
   }
   if (!Array.isArray(o.recipients) || o.recipients.length === 0) throw new Error(`${where}.recipients must be a non-empty array`);
   const recipients = o.recipients.map((r, j) => {
@@ -153,10 +187,20 @@ function rule(v: unknown, i: number, deliveries: Record<string, Delivery>): Rule
     if (!deliveries[d]) throw new Error(`${rw}.delivery ${JSON.stringify(d)} is not in deliveries`);
     return { name: str(ro, 'name', rw)!, sessionKey: str(ro, 'sessionKey', rw)!, delivery: d, address: str(ro, 'address', rw, false) };
   });
+  // The turn runs as the agent its session key names (`agent:<id>:...`); agentId must be that agent, so a rule
+  // can't say one agent and run as another.
+  const agentId = str(o, 'agentId', where)!;
+  for (const [j, r] of recipients.entries()) {
+    const m = /^agent:([^:]+):/.exec(r.sessionKey);
+    if (!m) throw new Error(`${where}.recipients[${j}].sessionKey must look like agent:<agentId>:...`);
+    if (m[1] !== agentId) {
+      throw new Error(`${where}.recipients[${j}].sessionKey belongs to agent ${m[1]}, not the rule's agentId ${agentId}`);
+    }
+  }
   const lim = o.limits === undefined ? {} : obj(o.limits, `${where}.limits`);
   return {
     id,
-    agentId: str(o, 'agentId', where)!,
+    agentId,
     mode,
     every,
     everyMs: parseEvery(every),
@@ -173,14 +217,14 @@ function rule(v: unknown, i: number, deliveries: Record<string, Delivery>): Rule
   };
 }
 
-export function validateRules(raw: unknown): RulesFile {
+export function validateRules(raw: unknown, policy: Policy = {}): RulesFile {
   const o = obj(raw, 'rules file');
-  const deliveries: Record<string, Delivery> = {};
+  const deliveries: Record<string, Delivery> = Object.create(null);
   for (const [k, v] of Object.entries(o.deliveries === undefined ? {} : obj(o.deliveries, 'deliveries'))) {
-    deliveries[k] = delivery(v, `deliveries.${k}`);
+    deliveries[k] = delivery(v, `deliveries.${k}`, policy);
   }
   if (!Array.isArray(o.rules)) throw new Error('rules must be an array');
-  const rules = o.rules.map((r, i) => rule(r, i, deliveries));
+  const rules = o.rules.map((r, i) => rule(r, i, deliveries, policy));
   const ids = new Set<string>();
   for (const r of rules) {
     if (ids.has(r.id)) throw new Error(`duplicate rule id ${r.id}`);
@@ -191,13 +235,19 @@ export function validateRules(raw: unknown): RulesFile {
 
 /**
  * Replace `${NAME}` in every string of the rules file with that environment variable, so a tracked rules file can
- * name values that stay out of git (a chat id inside a session key, say). An unset variable is an error.
+ * name values that stay out of git (a chat id inside a session key, say). An unset variable is an error, and so is
+ * one outside the policy (NUDGE_* or allowedEnv).
  */
-export function expandEnv(raw: unknown, env: Record<string, string | undefined> = process.env): unknown {
+export function expandEnv(raw: unknown, env: Record<string, string | undefined> = process.env, policy: Policy = {}): unknown {
   const missing = new Set<string>();
+  const forbidden = new Set<string>();
   const walk = (v: unknown): unknown => {
     if (typeof v === 'string') {
       return v.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_m, name: string) => {
+        if (!envAllowed(name, policy)) {
+          forbidden.add(name);
+          return '';
+        }
         const val = env[name];
         if (val === undefined || val === '') missing.add(name);
         return val ?? '';
@@ -208,21 +258,32 @@ export function expandEnv(raw: unknown, env: Record<string, string | undefined> 
     return v;
   };
   const out = walk(raw);
+  if (forbidden.size) {
+    throw new Error(`nudge: rules may only use environment variables starting with ${ENV_PREFIX} or listed in ` +
+                    `allowedEnv, not: ${[...forbidden].join(', ')}`);
+  }
   if (missing.size) throw new Error(`nudge: rules use unset environment variables: ${[...missing].join(', ')}`);
   return out;
 }
 
-export function loadRules(path: string, env: Record<string, string | undefined> = process.env): RulesFile {
+export function loadRules(path: string, env: Record<string, string | undefined> = process.env, policy: Policy = {}): RulesFile {
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'));
   } catch (e) {
     throw new Error(`nudge: cannot read rules from ${path}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  return validateRules(expandEnv(raw, env));
+  return validateRules(expandEnv(raw, env, policy), policy);
+}
+
+/** A reason from a check service or the HTTP API goes into the agent's prompt: one line, printable, capped. */
+export function cleanReason(reason: string): string {
+  const one = reason.replace(/\s+/g, ' ').trim();
+  return [...one].filter((ch) => /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]/u.test(ch)).join('').slice(0, 300) || 'no reason given';
 }
 
 export function renderPrompt(rule: Rule, recipient: Recipient, reason: string): string {
+  reason = cleanReason(reason);
   return rule.prompt
     .replaceAll('{recipient}', recipient.name)
     .replaceAll('{reason}', reason)
