@@ -33,11 +33,11 @@
   },
   "devDependencies": {
     "@types/node": "^25.9.3",
-    "@vitest/coverage-v8": "^2.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "openclaw": "2026.11.1",
     "tsup": "^8.5.1",
     "typescript": "^5.4.0",
-    "vitest": "^2.0.0"
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "openclaw": ">=2026.11.1"
