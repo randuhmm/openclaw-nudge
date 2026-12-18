@@ -1,5 +1,8 @@
 # openclaw-nudge
 
+> **Experimental (0.x).** Used daily by its author and still changing; rules, config and the HTTP API may change
+> without notice before 1.0. Not on npm yet: install from a git tag.
+
 An [OpenClaw](https://github.com/openclaw/openclaw) plugin for **scheduled, rate-limited agent check-ins**. A rule
 asks an agent to start a conversation with a person (a "nudge"). The plugin:
 
