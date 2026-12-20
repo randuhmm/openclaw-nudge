@@ -2,3 +2,4 @@
 # One key per maintainer workstation. A retired key gets valid-before="YYYYMMDD" instead of being removed, so tags
 # it signed earlier still verify. Options are comma-separated, no spaces.
 * namespaces="git",valid-after="20261218" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL0zxg1opM27cQkFSVNYvY31RsTzus97yRhr2wElyFm7 release-signing ghost 2026-12-18
+* namespaces="git",valid-after="20261218" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIH56hJ2QaioVRZ2W6yudFacMTbO0Xf/LzAo6OtnWfeUU release-signing malachor 2026-12-18
